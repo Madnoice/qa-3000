@@ -6,15 +6,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import navlog  # noqa: E402
 
-HELPER = "tap_text_" + "android.sh"   # split so a grep for the name finds the tests below, not this line
+HELPER = "tap_text_android.sh"
 
 
 def gate(command):
-    """The map gate's decision for one Bash command, against a copy of the template map nobody has read."""
+    """The map gate's decision for one Bash command, against a one-file map nobody has read."""
     tmp = tempfile.mkdtemp()
     sid = "test-" + uuid.uuid4().hex
     try:
-        shutil.copytree(os.path.join(HERE, "..", "templates", "nav"), os.path.join(tmp, "nav"))
+        os.makedirs(os.path.join(tmp, "nav"))
+        with open(os.path.join(tmp, "nav", "00-map.md"), "w") as f:
+            f.write("# Navigation map\n\nA test map: the gate needs a map, not its routes.\n")
         env = dict(os.environ, QA_NAV_MAP=os.path.join(tmp, "nav"), QA_NAV_LOG=os.path.join(tmp, "log.jsonl"),
                    CLAUDE_PROJECT_DIR=tmp)
         stdin = json.dumps({"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": "Bash",
