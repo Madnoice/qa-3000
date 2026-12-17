@@ -13,7 +13,7 @@ worktrees, so a removed worktree takes no metrics with it. Every record carries 
 session; the hook's records also carry the subagent that acted, so nav_report.py can keep one
 session's main agent apart from the charters running beside it.
 """
-import glob, json, os, re, subprocess, sys, time
+import glob, json, os, re, shlex, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -37,10 +37,18 @@ CHROME_NAV = {"navigate", "form_input", "upload_image", "left_click", "right_cli
               "press_key", "select_option"}
 # Dart MCP flutter_driver and the skill's drive.dart (iOS physical device): the commands that move the app.
 DRIVER_ACTIONS = {"tap", "enter_text", "scroll", "scrollIntoView", "send_text_input_action"}
-DRIVE = re.compile(r"\bdrive\.dart\b[^\n]*\"command\"\s*:\s*\"(tap|enter_text|scroll\w*)\"")
+DRIVE = re.compile(r"\"command\"\s*:\s*\"(tap|enter_text|scroll\w*)\"")
 # adb and axe commands that act on the device (a UI dump or a screenshot only reads it).
-DEVICE = re.compile(r"\badb\b[^\n]*\b(input (?:tap|swipe|text|keyevent|draganddrop|motionevent|roll)|am start)"
-                    r"|\btap_text_(android|ios)\.sh|\baxe (tap|swipe|type|key\w*|button)\b")
+ADB_ACT = re.compile(r"\b(input (?:tap|swipe|text|keyevent|draganddrop|motionevent|roll)|am start)\b")
+AXE_ACT = re.compile(r"^(tap|swipe|type|key\w*|button)$")
+TAP_HELPER = re.compile(r"^tap_text_(android|ios)\.sh$")
+# A Bash command is read as shell: only the program a simple command runs counts, so a helper or adb named
+# in a cat, a grep, a git diff, a quoted string or a heredoc's body acts on nothing.
+SEPARATORS = ";&|()\n"
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+WRAPPERS = {"env", "sudo", "nohup", "time", "exec", "command", "xargs"}
+SHELLS = {"bash", "sh", "zsh"}
+TIMEOUTS = {"timeout", "gtimeout"}
 # A Read of a map file: the cheap test that keeps the hook from resolving the map on every Read anywhere —
 # .claude/qa-3000/nav/<file>.md, the old single-file nav.md, the other nav files nav-<name>.md, pending.md.
 MAP_FILE = re.compile(r"/\.claude/qa-3000/nav(?:/[^/]+|-[^/]+)?\.md$|/docs/qa/nav/pending\.md$")
@@ -193,6 +201,73 @@ def track_pages(who, tool, ti, resp):
     _save_pages(who, st)
 
 
+def _commands(cmd):
+    """The simple commands of a shell line, each a list of words. A heredoc's body is data, not commands;
+    a line shlex cannot parse (an unbalanced quote) is split on separators and blanks instead."""
+    cmd = HEREDOC.sub(lambda m: m.group(3), cmd).replace("\\\n", " ")
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=SEPARATORS)
+        lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
+        tokens = list(lex)
+    except ValueError:
+        return [part.split() for part in re.split(f"[{re.escape(SEPARATORS)}]+", cmd) if part.split()]
+    out, cur = [], []
+    for tok in tokens:
+        if tok and all(ch in SEPARATORS for ch in tok):
+            if cur:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    return out + ([cur] if cur else [])
+
+
+def _program(words):
+    """The program a simple command runs and its arguments, past VAR=value, env / sudo / timeout N and a shell
+    running a file. A shell's -c script comes back as ("-c", [script])."""
+    i, n = 0, len(words)
+    while i < n:
+        base = os.path.basename(words[i])
+        if re.match(r"^[A-Za-z_]\w*=", words[i]):
+            i += 1
+        elif base in WRAPPERS or base in SHELLS:
+            i += 1
+            while i < n and words[i].startswith("-"):
+                if base in SHELLS and re.match(r"^-\w*c\w*$", words[i]) and i + 1 < n:
+                    return "-c", [words[i + 1]]
+                i += 1
+        elif base in TIMEOUTS:
+            i += 1
+            while i < n and not re.match(r"^\d+(\.\d+)?[smhd]?$", words[i]):
+                i += 1
+            i += 1
+        else:
+            return base, words[i + 1:]
+    return "", []
+
+
+def shell_action(cmd, depth=0):
+    """What a Bash command does to the device, as (action, logs_itself), or None when it acts on nothing.
+    The tap helpers log their own taps; adb input / am start, axe and drive.dart are logged by the hook."""
+    for words in _commands(cmd):
+        prog, args = _program(words)
+        if prog == "-c":
+            hit = shell_action(args[0], depth + 1) if depth < 2 else None
+            if hit:
+                return hit
+        elif TAP_HELPER.match(prog):
+            return "shell:" + prog, True
+        elif prog == "adb" and ADB_ACT.search(" ".join(args)):
+            return "shell:" + " ".join(["adb"] + args)[:60], False
+        elif prog == "axe" and args and AXE_ACT.match(args[0]):
+            return "shell:axe " + args[0], False
+        elif prog == "dart" and any(os.path.basename(a) == "drive.dart" for a in args):
+            m = DRIVE.search(" ".join(args))
+            if m:
+                return "shell:drive.dart " + m.group(1), False
+    return None
+
+
 def hook():
     """The map gate and the navigation log.
     PostToolUse on Read: an agent read a file of the map in full — remember it.
@@ -241,11 +316,9 @@ def hook():
     chrome = tool.startswith(("mcp__Claude_Browser__", "mcp__claude-in-chrome__"))
     self_logging, url, act = False, None, ""
     if tool == "Bash":
-        cmd = ti.get("command", "")
-        m, dr = DEVICE.search(cmd), DRIVE.search(cmd)
-        if not m and not dr: return
-        action = "shell:" + (m.group(0)[-60:] if m else "drive.dart " + dr.group(1))
-        self_logging = bool(m) and "tap_text_" in m.group(0)   # the helpers log their own taps
+        hit = shell_action(str(ti.get("command", "")))
+        if not hit: return
+        action, self_logging = hit
     elif web or chrome:
         act = web.group(1) if web else (ti.get("action") or tool.split("__")[-1])
         name = web.group(1) if web else tool.split("__")[-1]
