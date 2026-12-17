@@ -265,8 +265,9 @@ exact option.
    `foreign-repo` / `foreign-project` / `container` → no write from here: the
    ticket's paragraph and priority go to the user as a draft. Without the
    module, skip steps 1 and 2.
-3. **Fresh HTML.** Search the tickets again, with `responseContentFormat: html`
-   and the target field, right before writing — never the phase 1 dump: a
+3. **Fresh HTML.** Search the tickets again, with `responseContentFormat: html`,
+   the target field and `priority` (a ticket that already has the proposed
+   priority gets no priority write), right before writing — never the phase 1 dump: a
    field someone edited in the meantime would be overwritten with the old
    text.
 

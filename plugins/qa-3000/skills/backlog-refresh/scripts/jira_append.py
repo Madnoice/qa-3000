@@ -25,8 +25,9 @@ Usage:
 
 Writes one DIR/<KEY>.json per ticket, ready to pass as `fields` to
 editJiraIssue with contentFormat=html. A ticket whose field already ends with
-a paragraph of the same text (trailing empty paragraphs aside) is skipped, so
-a re-run after a partial write does not append twice. Exits 1 when notes,
+a paragraph of the same text (trailing empty paragraphs aside) gets no second
+copy, so a re-run after a partial write does not append twice; its priority is
+still written, unless the page shows the ticket already has it. Exits 1 when notes,
 priorities and tickets do not match, or an input is malformed, so the count in
 the draft can be trusted.
 """
@@ -166,6 +167,13 @@ def main():
             print(f"{key}: {a.field} is not HTML — fetch with responseContentFormat=html", file=sys.stderr)
             errors += 1; continue
         if last_paragraph_text(body) == squash(plain(notes[key])):
+            # The paragraph is in; the priority may not be (a write that stopped half way, or a priority
+            # changed since). It is skipped only when the page shows the ticket already has it.
+            current = fields.get("priority")
+            if key in prios and not (isinstance(current, dict) and current.get("name") == prios[key]):
+                print(f"{key}: already ends with this paragraph (priority only)", file=sys.stderr)
+                (out / f"{key}.json").write_text(json.dumps({"priority": {"name": prios[key]}}))
+                written += 1; continue
             print(f"{key}: already ends with this paragraph (skipped)", file=sys.stderr)
             skipped += 1; continue
         payload = {a.field: body + paragraph(notes[key])}
