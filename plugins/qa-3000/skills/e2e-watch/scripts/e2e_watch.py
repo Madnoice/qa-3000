@@ -79,6 +79,9 @@ SEEN_TTL_DAYS = 10
 # A run is looked up by creation time; one created this long before the window
 # can still complete inside it.
 DEFAULT_MAX_RUN_HOURS = 6
+# A re-run keeps its run's creation time and can end days later: runs created
+# this long before the window are listed too, so the re-run is not missed.
+DEFAULT_RERUN_LOOKBACK_HOURS = 168
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\^\[\[[0-9;?]*[A-Za-z]")
 LOG_TS = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ?")
@@ -377,7 +380,8 @@ def list_runs(cfg: Dict[str, Any], since: datetime, until: datetime,
               kinds: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Completed runs of the app's e2e workflows whose completion is in [since, until)."""
     repo = cfg["repo"]
-    created_from = since - timedelta(hours=cfg.get("max_run_hours", DEFAULT_MAX_RUN_HOURS))
+    created_from = since - timedelta(hours=max(cfg.get("max_run_hours", DEFAULT_MAX_RUN_HOURS),
+                                               cfg.get("rerun_lookback_hours", DEFAULT_RERUN_LOOKBACK_HOURS)))
     out = []
     for wf, meta in cfg["workflows"].items():
         if kinds and meta.get("kind") not in kinds:
@@ -439,13 +443,19 @@ def download_artifact(cfg: Dict[str, Any], state: State, run_id: int, name: str)
     dest = state.art_dir / str(run_id) / name
     if dest.is_dir() and any(dest.iterdir()):
         return dest
-    dest.mkdir(parents=True, exist_ok=True)
+    # Download beside it and move it in only once gh is done: a download killed half way (Ctrl-C, a
+    # timeout) must not leave a folder the next run takes for the whole artifact.
+    part = dest.with_name(f".{name}.partial")
+    shutil.rmtree(part, ignore_errors=True)
+    part.mkdir(parents=True)
     log(f"  downloading artifact {name} of run {run_id}")
-    proc = run_cmd(["gh", "run", "download", str(run_id), "-R", cfg["repo"], "-n", name, "-D", str(dest)], check=False)
+    proc = run_cmd(["gh", "run", "download", str(run_id), "-R", cfg["repo"], "-n", name, "-D", str(part)], check=False)
     if proc.returncode != 0:
         log(f"  warning: could not download {name}: {proc.stderr.strip()[:200]}")
-        shutil.rmtree(dest, ignore_errors=True)
+        shutil.rmtree(part, ignore_errors=True)
         return None
+    shutil.rmtree(dest, ignore_errors=True)
+    part.rename(dest)
     return dest
 
 
@@ -509,7 +519,8 @@ def from_xcresult(root: Path) -> List[Dict[str, Any]]:
     if not shutil.which("xcrun"):
         return []
     cases: List[Dict[str, Any]] = []
-    statuses = {"passed": "passed", "failed": "failed", "skipped": "skipped", "expected failure": "failed"}
+    # An expected failure (XCTExpectFailure) is a test that passed: the failure it expected happened.
+    statuses = {"passed": "passed", "failed": "failed", "skipped": "skipped", "expected failure": "passed"}
 
     def walk(node: Dict[str, Any]) -> None:
         if node.get("nodeType") == "Test Case":
@@ -624,6 +635,15 @@ def evidence_for(art: Optional[Path], case: Dict[str, Any]) -> Dict[str, Any]:
 
 # ───────────────────────────── the run record ─────────────────────────────
 
+def with_current_marks(state: State, rec: Dict[str, Any]) -> Dict[str, Any]:
+    """known and quarantined are the watcher's state, not facts of the run: a cached record takes them from
+    the state as it is now, so a `known add` after the first look is not alarmed about again."""
+    for f in rec.get("failures", []):
+        f["known"] = state.data["known"].get(f.get("fingerprint"))
+        f["quarantined"] = state.data["quarantine"].get(f.get("scenario"))
+    return rec
+
+
 def build_record(cfg: Dict[str, Any], state: State, run: Dict[str, Any], evidence: bool = True,
                  refresh: bool = False) -> Optional[Dict[str, Any]]:
     run_id, attempt = run["id"], run.get("run_attempt", 1)
@@ -633,7 +653,7 @@ def build_record(cfg: Dict[str, Any], state: State, run: Dict[str, Any], evidenc
             cached = json.loads(cache.read_text(encoding="utf-8"))
             if cached.get("version") == RECORD_VERSION and (cached.get("evidence_checked") or not evidence
                                                            or not cached.get("failures")):
-                return cached
+                return with_current_marks(state, cached)
         except ValueError:
             pass
 

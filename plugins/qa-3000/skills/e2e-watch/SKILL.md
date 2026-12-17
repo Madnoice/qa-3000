@@ -86,6 +86,7 @@ and parking rules live, known long-running failures to report as one line.
 | `suite_steps` | the job step names that run the suite (their job log is read) |
 | `negative_control_scenario` | the scenario a NEGATIVE_CONTROL dispatch runs; optional |
 | `max_run_hours` | how long a run may take (a run created that long before a window can still end inside it); default 6 |
+| `rerun_lookback_hours` | how old a run may be and still be re-run into a window (a re-run keeps its run's creation time); default 168 |
 | `signatures` | the app's classification rules, tried before the generic ones: `class`, `pattern` (regex), `why`, optional `scenario` (regex) and `ref` |
 
 Also read, once per session, the app's own e2e triage knowledge that the
