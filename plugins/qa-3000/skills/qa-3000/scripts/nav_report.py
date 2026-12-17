@@ -18,7 +18,12 @@ if "--all" in args:
 if "--session" in args:
     i = args.index("--session"); session = args[i + 1]; del args[i:i + 2]
 log = args[0] if args else navlog.log_path()
-rows = [json.loads(l) for l in open(log) if l.strip()]
+if os.path.exists(log):
+    with open(log) as f:
+        rows = [json.loads(l) for l in f if l.strip()]
+else:
+    rows = []
+    print(f"no navigation log yet: {log} (navlog.py writes it on the first navigation action)")
 rows = [r for r in rows if not r.get("agent") and (session is None or r.get("session") == session)]
 ts = lambda r: datetime.fromisoformat(r["t"])
 out, open_by_session = [], {}
@@ -40,10 +45,12 @@ for r in rows:
         out.append(cur); open_by_session[s] = None
 if session:
     print(f"session {session}")
-print(f"{'target':28} {'route':24} {'act':>4} {'sec':>5} {'dead':>4} {'ask':>3} result")
-for o in out:
-    print(f"{o['target'][:28]:28} {o['route'][:24]:24} {o['actions']:>4} {o['sec']:>5} {o['deadends']:>4} {o['human']:>3} {o['result']}")
-if out:
+if not out:
+    print("no finished targets (no start…done pair in this log)")
+else:
+    print(f"{'target':28} {'route':24} {'act':>4} {'sec':>5} {'dead':>4} {'ask':>3} result")
+    for o in out:
+        print(f"{o['target'][:28]:28} {o['route'][:24]:24} {o['actions']:>4} {o['sec']:>5} {o['deadends']:>4} {o['human']:>3} {o['result']}")
     hit = sum(o['route'] != 'search' for o in out) / len(out)
     med = sorted(o['sec'] for o in out)[len(out) // 2]
     print(f"\ntargets {len(out)} · map hit {hit:.0%} · median sec {med} · dead ends {sum(o['deadends'] for o in out)} · human asks {sum(o['human'] for o in out)}")
