@@ -16,7 +16,7 @@ has no surface for is skipped — no input field, no fuzzer.
 | Posture | The posture's instruction (goes into the brief verbatim) | Charter shape |
 |---|---|---|
 | first-time user | Use the area as someone who has never seen the app: read every label, follow the obvious path, then the less obvious one. Report anything confusing, inconsistent, or that leaves you without a way forward. | `Starting at <screen>, use <feature> like a first-time user; report anything confusing, broken or inconsistent` |
-| numbers and copy (skeptic) | Distrust every number, date, count, status and claim on screen. Cross-check each against every other place it appears and against what you just did; read every string for truncation, placeholders, wrong language and wrong plural. | `Starting at <screen>, <do the thing that changes counts>; check every count, status and label against the rest of the app` |
+| numbers and copy (skeptic) | Distrust every number, date, count, status and claim on screen. Cross-check each against every other place it appears and against what you just did; read every string for truncation, placeholders, wrong language and wrong plural, and the words drawn into every image for wrong language. | `Starting at <screen>, <do the thing that changes counts>; check every count, status and label against the rest of the app` |
 | edge input (fuzzer) | At every input, run this matrix before anything else, judging each entry before the next: empty, one space, leading and trailing spaces, 300 characters, emoji and right-to-left text, `<b>x</b>` and `'; --`, a pasted line break. Never take the happy path first. | name the exact inputs: `Starting at <screen>, submit <field> with each entry of the matrix; report validation that is missing, wrong or crashes` |
 | state | After every change: reload, Back, reach the same screen from another entry point, log out and in again. Report state that is lost, stale, duplicated, or shows up for another user. | `Starting at <screen>, <change something>, then reload, go back and come again from <other entry>; report state that is lost or stale` |
 | error paths | Cut the network, slow one endpoint, open an id that does not exist, double-tap every action, leave mid-load. Report errors that are missing, misleading, leak detail, or leave no way out. | `Starting at <screen>, with the network cut / <endpoint> slowed, <do the thing>; report what the user is left with` |
@@ -39,6 +39,12 @@ and changes settings. So the cycle costs up to five more test users — say so
 at Stop 1. Create them in parallel before the dispatch (profile → Accounts),
 with the entitlement each posture needs (a gated feature's error-path charter
 may need the account without it). List every one at cleanup.
+
+A fresh account opens in the language its profile holds — usually English,
+whatever the browser says — so the numbers-and-copy charter's account is set
+to the cycle's non-English locale before the dispatch (profile → Language),
+and its brief names that locale. In English it would read an English image
+on an English screen and find nothing.
 
 ## Browsers
 
@@ -67,9 +73,9 @@ All charters in one message, each an Agent call (the default
 general-purpose subagent) with `run_in_background: true` and
 `prompts/charter.md` filled in. Fill the posture's instruction from
 the table above verbatim, the "Not bugs here" slot from profile → Known — do
-not file and the prior report, the start screen from the navigation map, and
-the view: alternate desktop and mobile across the charters so each view gets
-at least one.
+not file and the prior report, the start screen from the navigation map, the
+numbers-and-copy charter's language (§ Accounts), and the view: alternate
+desktop and mobile across the charters so each view gets at least one.
 They run while you walk the checklist; you do not wait for them. Keep your
 own work on your own page's `pageId` too.
 
@@ -95,7 +101,7 @@ own from the live run — before you write a single step:
 
 | Bucket | The sign | What happens |
 |---|---|---|
-| Tool artifact | A synthetic event that never reached Flutter, a reload that wiped an in-memory cache, a toast gone before the screenshot, a driver or DWDS timeout, semantics not switched on | Rejected, naming the control that settled it (the control click, the run without the reload) |
+| Tool artifact | A synthetic event that never reached Flutter, a same-frame semantics double (`dblClick`, two `.click()` in one script), a reload that wiped an in-memory cache, a toast gone before the screenshot, a driver or DWDS timeout, semantics not switched on; an input no real path produces (an empty or missing link parameter, a made-up id, an edited query) or a stubbed browser API (a `window.open` that only records) | Rejected, naming the control that settled it (the control click, the run without the reload). A layout that reads no such parameter is judged on any value; a replay that leans on a stub is confirmed on a real browser or device first, else it goes to Needs a human |
 | Environment | A stage-only limit or a missing key or service (profile → Known — do not file names the stand's) | The cause is rejected, naming the limit. How the app **handles** it is not: a raw error or a dead end on screen is a candidate — force the same failure on web in 3c (`net.js`, a forged response) and reproduce it there. Only when web cannot produce that failure at all does it become a line under **Production risks (not checked)** |
 | Design | The spec, an acceptance criterion, a code comment or a ticket says it is intended; profile → Known — do not file | Rejected, citing where |
 | Data | The stage data lacks what real data has: a one-course catalogue, a missing locale's content | Rejected, naming the data |
@@ -106,3 +112,9 @@ these four buckets. A candidate that 3c then cannot reproduce goes where 3c
 sends it — open questions for the developer, with what was tried — and
 nowhere else. A charter's finding never skips this table because a model
 was confident.
+
+An acceptance criterion unmet because the requirement was never designed —
+the behaviour was not thought through, not missed in code — is neither a
+candidate nor a rejected lead: it goes to § AC against what shipped and the
+open questions for product. Never ❌ or ◐ in the checklist, never a bug,
+never a word in Jira.

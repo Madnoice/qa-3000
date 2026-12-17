@@ -9,7 +9,7 @@
     {
       "name": "qa-3000",
       "source": "./plugins/qa-3000",
-      "description": "One QA cycle for a feature or a bug fix: impact, checklist and atomic cases, a live run on the web stand in desktop and mobile views, exploratory charters, reproduced Jira bugs with screenshots, TestRail smoke, a tests audit and e2e gaps. App facts live in a per-repo profile."
+      "description": "One QA cycle for a feature or a bug fix — impact, checklist and atomic cases, a live run on the web stand in desktop and mobile views with native runs beside it, exploratory charters, reproduced Jira bugs with screenshots or video, a release verdict, TestRail smoke, a tests audit and e2e gaps — plus a bug-backlog refresh and an e2e CI triage. App facts live in a per-repo profile."
     }
   ]
 }

@@ -21,12 +21,25 @@ reference/charters.md, verbatim>`
 - Account: `<email>`, signed in by opening `<one-time login link>` — the link
   works once; if you lose the session, log in with the password `<password>`
   (`<where the password login is>`). This account is yours alone.
+  `<Only when the stand refuses this account a password login (profile →
+  Accounts): "No password login here — never log out, and do not end the
+  session any other way; if you lose it, stop with ended: blocked (session
+  lost).">`
+- `<Only for the numbers-and-copy charter:>` Language: `<locale>` — the
+  account is already in it. Scroll every screen to its end and read each
+  screenshot whole: a word in another language, the words drawn into images
+  included, is a finding. A screen that comes up in another language is the
+  first finding; then switch with `<the in-app language setting — profile →
+  Language>` and go on.
 - View: `<desktop | mobile>` — set it right after `new_page` with one
   `emulate` call and a reload, exactly as `reference/live-web.md` → Desktop
   and mobile view gives it: `<the emulate arguments>`, then `navigate_page`
   `type: "reload"` with `<the reload's initScript, or none for desktop>`.
   Stay in it: in the mobile view pass that `initScript` with every reload or
   navigation, or the app falls back to its desktop platform.
+- Before your first click, read in full every file of the navigation map:
+  `<the nav_graph.py read-set paths>` — the plugin's hook refuses navigation
+  in the app until you have.
 - Start screen: `<screen>`, reached by `<route from the navigation map, by
   visible label>`.
 - Stay inside: `<the area's boundary — the screens this charter covers>`.
@@ -53,8 +66,10 @@ so:
   navigate or close any other page;
 - when you are done, `close_page` your own page and nothing else.
 
-First close the cookie banner, `<the banner — profile → Stand>`: it comes
-back in every new isolated context and covers the bottom of the screen.
+First dismiss the cookie banner, `<the banner and how to dismiss it —
+profile → Stand>`: it comes back in every new isolated context and covers
+the bottom of the screen. Dismiss it exactly that way — on some apps the
+banner's choice switches analytics and error reporting on or off.
 
 Flutter web draws on a canvas. Before the first snapshot, switch its
 semantics tree on: `evaluate_script` with
@@ -70,8 +85,13 @@ In semantics mode the keyboard can detach a few seconds after a send: click
 another element, then the field again.
 Read these as tool limits, not app bugs:
 
-- a synthetic `PointerEvent` from a script never reaches Flutter — click by
-  uid;
+- tap by uid with `click`; a synthetic `PointerEvent` reaches Flutter only
+  when dispatched on `flutter-view` with `bubbles: true`;
+- a double tap is never `click <uid>` with `dblClick: true` or two `.click()`
+  in one script: that is two semantics taps in one frame, which no user can
+  make — a result only that shows is a tool artifact. Double-tap with the
+  pointer helper in `<skill>/reference/live-web.md` → Driving (read it with
+  Read), after its one-tap control;
 - a page reload wipes caches that live in memory — to cut the network, read
   `<skill>/scripts/net.js` with Read, pass its whole text as
   `evaluate_script`'s function, and set
