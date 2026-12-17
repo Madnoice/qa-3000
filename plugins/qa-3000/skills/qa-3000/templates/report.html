@@ -4,20 +4,31 @@
   Write it in the report language (SKILL.md → Report language; English by
   default, the examples below) and set <html lang> to match. Another language
   takes its headings from reference/test-docs.md → Report language.
-  Screenshots stay files: reference them as shots/<KEY>/NN-what-it-shows.jpg and
-  publish with Artifact `files: {"shots/<KEY>/NN-….jpg": "docs/qa/shots/<KEY>/NN-….jpg", …}`
+  Screenshots stay files: reference them as shots/<KEY>/NN-what-it-shows.jpg,
   so the local file and the published page resolve the same relative paths.
-  Blocks, in this order: header + stats, walked path, charters, defects by
+  The Artifact tool takes files only from the working directory or the
+  scratchpad: copy the HTML to <scratchpad>/report/ and the shots to
+  <scratchpad>/report/shots/<KEY>/, then publish with `root: <scratchpad>/report`
+  and `files: {"shots/<KEY>/NN-….jpg": "shots/<KEY>/NN-….jpg", …}` — with
+  `root` set, every `files` source is read relative to it. Videos the same
+  way: video/<KEY>/<what>-<view>.mp4 (docs/qa/video/<KEY>/ locally), copied
+  to <scratchpad>/report/video/<KEY>/ and listed in `files` beside the shots.
+  No Artifact tool: keep the page at docs/qa/<KEY>.html, the shots and videos
+  beside it under the same relative paths.
+  Every defect carries its Capture line (SKILL.md 3c step 2): a paragraph in
+  Highest and High, the link label (video / screenshot / text) elsewhere.
+  Blocks, in this order: header + stats, release verdict
+  (reference/release-verdict.md: the verdict line, blockers with the evidence
+  for each gate, conditions; one class on .verdict — stop, cond or go), walked path, charters, defects by
   priority, laid out as SKILL.md → Phase 4 says (Highest and High as sections,
   Medium as list items, Low and Lowest as table rows — every defect visible
-  with its id), rejected
+  with its id; each group heading carries its count), rejected
   leads by reason (four buckets; a lead that did not reproduce is an open
-  question), production risks (not verified), known — not filed, needs a
-  human, owners, checked and clean, open questions. Every value below is an example — replace
-  all of them.
+  question), production risks (not verified), known — not filed, autotests,
+  qa-3000 updates, needs a human, owners, checked and clean, open questions.
+  Every value below is an example — replace all of them.
 -->
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Saved items — QA</title>
 <style>
 :root{--bg:#faf8f5;--fg:#1a1a1a;--mut:#666;--line:#e3ded6;--card:#fff;--ok:#1a7f4b;--hi:#b3261e;--wr:#8a6100}
@@ -43,11 +54,18 @@ code{background:color-mix(in srgb,var(--fg) 8%,transparent);padding:1px 5px;bord
 .no{color:var(--hi)} .yes{color:var(--ok)}
 .step{display:grid;grid-template-columns:260px 1fr;gap:26px;align-items:start;padding:22px 0;border-top:1px solid var(--line)}
 .step figure,.shots figure{margin:0}
-.step img,.shots img{width:100%;border-radius:10px;border:1px solid var(--line);display:block}
+.step img,.shots img,.shots video{width:100%;border-radius:10px;border:1px solid var(--line);display:block}
 figcaption{color:var(--mut);font-size:13px;line-height:1.35;margin-top:6px}
 .shots{display:grid;gap:12px;margin-top:10px;grid-template-columns:repeat(2,minmax(0,220px))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:12px 0}
 .card p{margin:8px 0;color:var(--mut)}
+.verdict{border:2px solid var(--line);border-radius:14px;padding:18px 20px;margin:20px 0 8px;background:var(--card)}
+.verdict.stop{border-color:var(--hi)} .verdict.cond{border-color:var(--wr)} .verdict.go{border-color:var(--ok)}
+.verdict h2{margin:0 0 4px;padding:0;border:0;font-size:22px}
+.verdict.stop h2{color:var(--hi)} .verdict.cond h2{color:var(--wr)} .verdict.go h2{color:var(--ok)}
+.verdict h3{margin:18px 0 0;font-size:15px}
+.verdict .sub{margin:0}
+.tbl{overflow-x:auto}
 ul{margin:0;padding-left:20px} li{margin:7px 0}
 table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14.5px}
 th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -61,10 +79,22 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 
 <div class="grid">
   <div class="stat"><b class="yes">788</b><span>unit and widget tests green, <code>dart analyze</code> clean</span></div>
-  <div class="stat"><b class="yes">33 / 33</b><span>e2e regression on stage, 14 min</span></div>
+  <div class="stat"><b class="yes">33 / 33</b><span>e2e in CI, merge run on <code>94db324</code></span></div>
   <div class="stat"><b class="no">5</b><span>bugs filed: <a href="https://&lt;jira&gt;/browse/APP-413">APP-413</a>, …</span></div>
   <div class="stat"><b>3</b><span>checks wait for a human — device only</span></div>
 </div>
+
+<section class="verdict stop">
+  <h2>🔴 Do not release</h2>
+  <p class="sub">1 blocker · 2 conditions · 4 defects do not block (1 Medium, 3 Low and below)</p>
+  <h3>Blockers</h3>
+  <div class="tbl"><table><tr><th>Defect</th><th>Why it blocks</th><th>New in this release — proof</th><th>Reaches production</th><th>Why it cannot wait for the next release</th></tr>
+  <tr><td><a href="https://&lt;jira&gt;/browse/APP-413">APP-413</a> — after 5 minutes offline the Saved list falls into an error</td><td>High — core flow, no workaround</td><td>run: does not reproduce on <code>release-2.52.0</code> (web, both views); cause — <code>saved_repository.dart:88</code> from PR #153</td><td>web and mobile, no flag; run: web @ <code>94db324</code>, Pixel 7 · Android 15 · stage 2.53.0+5012</td><td>only app code can fix it</td></tr></table></div>
+  <h3>Conditions</h3>
+  <div class="tbl"><table><tr><th>Condition</th><th>What would change the verdict</th><th>Who</th></tr>
+  <tr><td>Possible blocker: the sheet's safe area on an iPhone with Dynamic Island</td><td>covers the close button → blocker (High — the sheet cannot be closed)</td><td>QA with a device, see "Needs a human"</td></tr>
+  <tr><td>Possible blocker: "iOS is not hit — its offline cache differs" — by code, not confirmed by a run</td><td>a run on an iPhone with a stage build; reproduces → a blocker on iOS too</td><td>QA with a device</td></tr></table></div>
+</section>
 
 <h2>Path I walked</h2>
 <section class="step">
@@ -77,24 +107,34 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 <table><tr><th>Charter</th><th>Setting</th><th>Outcome</th><th>Findings</th><th>Not reached</th></tr>
 <tr><td><code>saved-skeptic</code> — Saved: save and unsave three items, check the counts</td><td>numbers and copy</td><td>budget</td><td>3: 1 → D-04, 2 rejected</td><td>the Share sheet</td></tr></table>
 
-<h2>Defects — Highest and High</h2>
+<h2>Defects — Highest and High (2)</h2>
+<section>
+  <h3>A double tap on "Save" creates two copies — <a href="https://&lt;jira&gt;/browse/APP-417">APP-417</a> <span class="tag bad">high</span></h3>
+  <div class="shots">
+    <figure><video src="video/APP-325/save-double-tap-desktop.mp4" controls muted playsinline></video><figcaption>desktop: two taps — two <code>POST /saved</code></figcaption></figure>
+    <figure><video src="video/APP-325/save-double-tap-mobile.mp4" controls muted playsinline></video><figcaption>mobile: the same</figcaption></figure>
+  </div>
+  <p>Capture: video — two taps at a human interval and two <code>POST /saved</code> in the HUD, the button has no busy state.</p>
+  <p>What the user sees, why (the file), how to reproduce — 2–3 sentences. Reproduced: web · both views @ <code>94db324</code>.</p>
+</section>
 <section>
   <h3>Five minutes offline — <a href="https://&lt;jira&gt;/browse/APP-413">APP-413</a> <span class="tag bad">high</span></h3>
   <div class="shots">
     <figure><img src="shots/APP-325/91-offline-fresh.jpg" alt=""><figcaption>before: version fresh, served from cache</figcaption></figure>
     <figure><img src="shots/APP-325/92-offline-expired.jpg" alt=""><figcaption>after: version expired, error</figcaption></figure>
   </div>
+  <p>Capture: screenshots — a pair before and after five minutes offline, the condition in the step between them.</p>
   <p>What the user sees, why (the file), how to reproduce — 2–3 sentences. Reproduced: web · mobile @ <code>94db324</code>, not in the desktop view.</p>
 </section>
 
-<h2>Defects — Medium</h2>
-<ul><li><a href="https://&lt;jira&gt;/browse/APP-414">APP-414</a> — a saved item shows up in the list only after a page reload (<a href="shots/APP-325/40-saved-missing.jpg">40</a>).</li></ul>
+<h2>Defects — Medium (1)</h2>
+<ul><li><a href="https://&lt;jira&gt;/browse/APP-414">APP-414</a> — a saved item shows up in the list only after a page reload (<a href="shots/APP-325/40-saved-missing.jpg">screenshot</a>).</li></ul>
 
-<h2>Defects — Low and Lowest</h2>
-<table><tr><th>ID</th><th>Priority</th><th>What is visible</th><th>How reproduced</th><th>Shot</th></tr>
-<tr><td><a href="https://&lt;jira&gt;/browse/APP-415">APP-415</a></td><td>Low</td><td><code>save_item</code> kept its name but lost four properties — visible in analytics only</td><td>web · desktop @ <code>94db324</code>, save an item</td><td>payload in the ticket</td></tr>
-<tr><td><a href="https://&lt;jira&gt;/browse/APP-416">APP-416</a></td><td>Low</td><td>A load error shows "0 items" above the error text</td><td>web · both views @ <code>94db324</code>, network cut with <code>net.js</code></td><td><a href="shots/APP-325/41-zero-items.jpg">41</a></td></tr>
-<tr><td>D-07</td><td>Lowest</td><td>The "Save" button is clipped at 320 px</td><td>web · mobile @ <code>94db324</code>, <code>emulate 320x640x2,mobile,touch</code></td><td><a href="shots/APP-325/42-narrow.jpg">42</a></td></tr></table>
+<h2>Defects — Low and Lowest (3)</h2>
+<table><tr><th>ID</th><th>Priority</th><th>What is visible</th><th>How reproduced</th><th>Capture</th></tr>
+<tr><td><a href="https://&lt;jira&gt;/browse/APP-415">APP-415</a></td><td>Low</td><td><code>save_item</code> kept its name but lost four properties — visible in analytics only</td><td>web · desktop @ <code>94db324</code>, save an item</td><td>text in the ticket</td></tr>
+<tr><td><a href="https://&lt;jira&gt;/browse/APP-416">APP-416</a></td><td>Low</td><td>A load error shows "0 items" above the error text</td><td>web · both views @ <code>94db324</code>, network cut with <code>net.js</code></td><td><a href="shots/APP-325/41-zero-items.jpg">screenshot</a></td></tr>
+<tr><td>D-07</td><td>Lowest</td><td>The "Save" button is clipped at 320 px</td><td>web · mobile @ <code>94db324</code>, <code>emulate 320x640x2,mobile,touch</code></td><td><a href="shots/APP-325/42-narrow.jpg">screenshot</a></td></tr></table>
 
 <h2>Rejected, with the reason</h2>
 <table><tr><th>Reason</th><th>Lead</th><th>What settled it</th></tr>
@@ -108,9 +148,18 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:v
 <h2>Known — do not file</h2>
 <ul><li>A team decision or "by design" — one line, who decided.</li></ul>
 
+<h2>Autotests</h2>
+<table><tr><th>What</th><th>Layer</th><th>Status</th><th>Link</th></tr>
+<tr><td>Scenario: a saved item shows in Saved after a reload (gap CS-03)</td><td>e2e web</td><td>PR, defect check red at the count assertion</td><td><a href="#">PR</a></td></tr>
+<tr><td>Unit and widget gaps (<code>&lt;KEY&gt;-tests.md</code> § 5)</td><td>unit, widget</td><td>recommendations for the developer</td><td>—</td></tr></table>
+
+<h2>qa-3000 updates</h2>
+<table><tr><th>What</th><th>Status</th><th>Link</th></tr>
+<tr><td>Navigation map: <code>pending.md</code> § &lt;KEY&gt; → <code>.claude/qa-3000/nav/</code></td><td>PR</td><td><a href="#">PR</a></td></tr></table>
+
 <h2>Needs a human</h2>
-<table><tr><th>Check</th><th>Why not on web</th><th>Device, setting, build</th><th>Steps (≤ 3)</th><th>Where to look</th></tr>
-<tr><td>Sheet safe area with large text</td><td>Web has no system insets</td><td>iPhone with Dynamic Island, Larger Text max, stage ≥ &lt;build&gt;</td><td>Library → a list → an item</td><td>Top of the sheet: handle and close button below the clock</td></tr></table>
+<table><tr><th>Check</th><th>Why not on web</th><th>Device, setting, build</th><th>Steps (≤ 3)</th><th>Where to look</th><th>What to send</th></tr>
+<tr><td>Sheet safe area with large text</td><td>Web has no system insets</td><td>iPhone with Dynamic Island, Larger Text max, stage ≥ &lt;build&gt;</td><td>Library → a list → an item</td><td>Top of the sheet: handle and close button below the clock</td><td>screenshot</td></tr></table>
 
 <h2>Decisions and access</h2>
 <table><tr><th>What</th><th>Who</th></tr>

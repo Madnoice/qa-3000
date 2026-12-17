@@ -4,6 +4,8 @@
 Usage: nav_report.py [--session <id> | --all] [log]
 Default: this Claude session only (CLAUDE_CODE_SESSION_ID), so earlier cycles stay out. Actions a
 subagent took (charters in their own pages) carry its agent id and are never counted.
+Also prints how many of the main agent's actions fell inside a start…done window (the rest are not
+measured at all) and the product-map coverage of the app's navigation map (nav_graph.py coverage).
 """
 import json, sys, os
 from datetime import datetime
@@ -45,3 +47,14 @@ if out:
     hit = sum(o['route'] != 'search' for o in out) / len(out)
     med = sorted(o['sec'] for o in out)[len(out) // 2]
     print(f"\ntargets {len(out)} · map hit {hit:.0%} · median sec {med} · dead ends {sum(o['deadends'] for o in out)} · human asks {sum(o['human'] for o in out)}")
+acts = sum(1 for r in rows if "action" in r)
+inside = sum(o["actions"] for o in out)
+if acts:
+    print(f"\nmarked: {inside} of {acts} navigation actions fell inside a start…done window ({inside / acts:.0%}) — "
+          f"the rest are in no target's numbers")
+try:
+    import nav_graph
+    m = nav_graph.load(nav_graph.map_files(nav_graph.default_map()))
+    print(nav_graph.coverage(m)[1])
+except Exception as e:
+    print(f"product map: not computed ({e.__class__.__name__})")

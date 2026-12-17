@@ -3,25 +3,37 @@
 For teams that run [dev-process-toolkit](https://github.com/nesquikm/dev-process-toolkit)
 and share one Jira project between several repositories. Off unless profile →
 Jira turns it on with an **Overrides:** line; `jira.md` still gives the shape
-of a bug, its priority and the attachments.
+of a bug, its priority, the Atlassian MCP v2 calls and the attachments.
+
+A file a dev-process-toolkit command reads holds the `data` object of the
+MCP answer, never the whole answer: the toolkit cannot read the `{"data": …}`
+wrapper. The reads it needs ask for `view: "full"` (`jira.md`: the compact
+view drops fields without saying so).
 
 ## Why the writes go through the toolkit
 
 When the app's CLAUDE.md declares its Jira project a shared tracker container,
 the dev-process-toolkit hook `pre-tracker-write-gate` refuses an MCP write to
-that project unless the toolkit's own commands decided it first. The profile
-says so in an **Overrides:** line under Jira. Jira then gets the bug and
+that project unless the toolkit's own commands decided it first — while its
+per-user setting `tracker_write_gate` is `enforce`. With `off` the hook lets
+every write through, and the agent keeps the same order by itself. The
+profile says so in an **Overrides:** line under Jira. Jira then gets the bug and
 nothing else — no milestone or Epic; a bug's spec, when the profile asks for
-one, lives in the app's repository (below). The agent writes
-to that project through the MCP only; REST stays for uploading attachments to
-a ticket this checkout owns. Never a create, edit or link around the toolkit,
-REST included: the hook does not see REST, the rule still holds.
+one, lives in the repository the bug belongs to (below). The agent writes
+to that project through the MCP only, attachments included (`jira.md` →
+Attachments);
+the logged-in tab is the attachments fallback, on a ticket this checkout owns.
+Never a create, edit or link around the toolkit, REST included. The hook sees
+neither REST nor every MCP v2 write (§ Writing to an existing ticket), and
+the rule holds all the same.
 
 **One checkout, one toolkit copy.** Receipts count only in the checkout that
 announced them, and the hook reads that checkout's working-tree CLAUDE.md
 (the branch it is on, not `main`). Run every check, deciding command and Jira
 write of phase 5 from the app's main checkout, set as the shell's working
-directory in a Bash call of its own. `<toolkit>` is the plugin root the hooks
+directory in a Bash call of its own — except the filing steps of a bug that
+belongs to another repository, which run from that repository's checkout
+(§ Filing a bug). `<toolkit>` is the plugin root the hooks
 run from, written as an absolute path: the cache copy
 `<home>/.claude/plugins/cache/dev-process-toolkit/dev-process-toolkit/<version>`
 for a marketplace install, `<checkout>/plugins/dev-process-toolkit` for a
@@ -40,33 +52,59 @@ every Stop 2 draft goes to the user to file or post by hand:
   without it, pass everything silently.
 - `bun run <toolkit>/adapters/_shared/src/workspace_binding.ts <checkout>`
   prints the binding as one JSON line, then `running=<version> floor=ok`.
-  `floor=refused` → too old. The JSON also decides who creates bugs: the
-  agent, when its `milestoneExemptIssueTypes` lists the profile's bug type
-  (a toolkit with nesquikm/dev-process-toolkit#114 and the key in that
-  checkout's CLAUDE.md); otherwise the user. Name the answer in the Stop 1
-  round.
+  `floor=refused` → too old. Run it on the clone of every other repository
+  the profile lists under its spec repositories as well: its `repoTag` is the
+  label its bugs get, and one that fails gets its bugs drafted for the user to
+  file.
+
+When both pass, a third check decides who creates bugs:
+`bun run <toolkit>/adapters/_shared/src/tracker_write_gate_setting.ts <checkout>`
+prints the hook's per-user setting `tracker_write_gate`.
+
+- The agent creates them only when all of these hold: the command prints
+  `off (per-user)`, the toolkit is 2.101 or newer (both this command and
+  `decide --bug` below arrive in 2.101), and the user kept the Override at
+  Stop 1. The hook then checks no write, so the agent still runs the
+  deciding commands of § Filing a bug for the duplicate check and the labels.
+- Anything else → the user: `enforce`, an older toolkit, the command missing
+  or failing. Under `enforce` the hook lets a create through only with an
+  `attach-target` receipt from `attach_project_milestone.ts` that binds it to
+  a milestone (an Epic as parent, or a `milestone-<M>` label). A bug has no
+  milestone, so the hook refuses it. No issue type is exempt:
+  nesquikm/dev-process-toolkit#114, which proposed the exemption, was closed
+  unmerged.
+
+Name the answer in the Stop 1 round.
 
 The Atlassian MCP is needed as well; without it the drafts go to the user.
 
 ## Filing a bug
 
-- **The agent creates it** (the bug type is in `milestoneExemptIssueTypes`):
+- **The agent creates it** (every condition of the third check holds):
   1. The Summary goes into `<scratchpad>/title-<n>.txt` (no trailing newline)
      and every command below takes `--title-file` with it — quotes and
      apostrophes in a summary break a plain invocation otherwise.
   2. `bun run <toolkit>/adapters/_shared/src/create_idempotency_probe.ts query <checkout> --title-file <file>`
      prints one JSON line with `jql` and `fields`.
-  3. `searchJiraIssuesUsingJql` with exactly that `jql` and those `fields`.
-     Each page verbatim into `<scratchpad>/dup-<n>-<page>.json`; a page after
-     the first gets one added top-level key, `requestCursor`, holding the
-     `nextPageToken` that page was requested with.
-  4. `… create_idempotency_probe.ts decide <checkout> <pages> --title-file <file> --attempt fast`:
+  3. `searchJiraIssuesUsingJql` with exactly that `jql` and those `fields`,
+     plus `view: "full"`. Without it `project` is missing, and `decide`
+     refuses the page as soon as it holds an issue; `status.statusCategory.key`
+     is missing too, and `decide` then takes a closed ticket for an open one
+     and answers `reused` where it should answer `create`. Each page's `data`
+     object into `<scratchpad>/dup-<n>-<page>.json`; a page after the first
+     gets one key added at the top level of that object, `requestCursor`,
+     holding the `nextPageToken` that page was requested with.
+  4. `… create_idempotency_probe.ts decide <checkout> <pages> --title-file <file> --attempt fast --bug`:
      `reused` → the bug already exists under that key, no create; `refused`
-     → stop and ask; `create` → step 5.
-  5. `createJiraIssue`: the profile's bug type, the Summary byte for byte,
-     the labels of the printed `createPayload` (the repo tag is among them),
+     → stop and ask; `create` → step 5. `--bug` puts the binding's bug type
+     (`jira_bug_issue_type` in the checkout's CLAUDE.md, `Bug` when unset)
+     into the printed `createPayload` as `issueType`; it exempts the create
+     from nothing. An `issueType` other than the profile's bug type → stop:
+     the draft goes to the user, and the profile or the binding is fixed.
+  5. `createJiraIssue`: the `issueType` of the printed `createPayload`, the
+     Summary byte for byte, its labels (the repo tag is among them),
      priority, components, no parent. Then
-     `editJiraIssue` with one ADF doc per role field, the `Relates` link and
+     `editJiraIssue` with one HTML body per role field, the `Relates` link and
      the attachments, as `jira.md` says: the ticket was created in this session, so
      they need no ownership step.
 - **The user creates it** (anything else): the Stop 2 draft carries every
@@ -77,13 +115,17 @@ The Atlassian MCP is needed as well; without it the drafts go to the user.
   a missing field.
 
 **A bug that belongs to another repository** sharing the project — the
-profile names its label — is never created by the agent: the toolkit puts
-this repository's tag on every create the agent makes. The user files it by
-hand with the other repository's label, and since it is then that
-repository's ticket, its attachments and any edit go to the user too, with
-the draft. A plain `Relates` link from a story this checkout owns still goes
-through. Its spec still goes to its own repository when the profile lists it
-(below).
+profile names its label — is filed by the same steps when the agent creates
+bugs (the third check), run from that repository's clone (profile → spec repositories) instead of the app's main
+checkout: the toolkit puts the tag of the checkout it runs in on the
+create, so steps 2–5 from the app's checkout would label it as the app's.
+Set that clone as the shell's working directory in a Bash call of its own,
+run steps 2–5 with `<checkout>` = that clone, and go back to the app's main
+checkout the same way right after the create, its edit, link and
+attachments. Its binding check (above) failed → the user files it by hand
+with that repository's label, and since it is then that repository's
+ticket, its attachments and any edit go to the user too, with the draft. Its
+spec goes to its own repository when the profile lists it (below).
 
 **A refusal is not a to-do list.** The hook's remedies point at milestone
 decisions, attach targets and `decide --attempt retry-<N>`. Follow none of
@@ -96,11 +138,16 @@ filing — the draft goes to the user, who checks Jira for the ticket first.
 Every bug whose repository the profile lists under its spec repositories
 gets its spec in that repository — the app's own for its bugs, a sibling's
 (the backend, say) for the sibling's bugs, by the same steps:
-`specs/frs/<KEY>.md`, plus a milestone plan `specs/plan/M<N>.md` (`N` = the
-key's number) when the profile names a plan for that repository. The spec is
-the toolkit's bug FR (`kind: bug`): the toolkit then holds the developer who
-takes the bug to the test its `Regression:` criterion names, so the cycle
-writes no test for it. Where it goes follows the profile's "Spec PRs merge
+`specs/frs/<KEY>.md`, plus its place in a milestone plan (§ Which milestone)
+when the profile names a plan for that repository. The spec is
+the toolkit's bug FR (`kind: bug`). A developer who fixes it through
+`/implement` → `/tdd` or `/debug` (toolkit 3.8.0+) is asked for the test its
+`Regression:` criterion names, red at its assertion on the code before the
+fix. When that proof is missing, `/implement`'s final report lists the
+criterion as unproved but does not stop, and no hook refuses a fix committed
+without a test. So the cycle writes no test for a bug it files, and when it
+later tests the fix, phase 3d checks that the test exists and is red on the
+pre-fix ref. Where it goes follows the profile's "Spec PRs merge
 themselves" for that repository:
 
 - **Yes** — on a spec branch of its own, whose PR lands on the trunk as soon
@@ -124,14 +171,29 @@ A repository the profile does not list, or one the user cannot push to yet,
 gets no spec — name the bug in the report instead. This step writes nothing
 to Jira.
 
+**Which milestone.** A bug found while testing a task (a story, a task, an
+epic) joins that task's milestone: the `milestone:` value in the task's FR in
+that repository (`specs/frs/<KEY>.md` or `specs/frs/archive/<KEY>.md`), never
+`M<task number>` — `APP-15`'s may well be `M_APP_599`, and an `M15` there is
+another feature's plan. The plan gets the bug's FR row and its task (step 3). A plan
+already archived comes back: `git mv specs/plan/archive/<M>.md specs/plan/<M>.md`,
+`status: active`, `archived_at: null`, no `ship_state: parked`, and a line at
+the end of its **Dependency graph** that these bugs reopened it and it is
+archived again once they close; while a `chore(specs): archive <M>` PR is
+open, the Stop 2 draft says it must wait for these bugs. Only a bug with no
+task in that repository — found on its own, or the task has no FR there —
+gets a plan of its own, `M<N>` with `N` = the bug key's number (APP-579 →
+M579).
+
 The agent writes the spec files itself, not with
 `/dev-process-toolkit:spec-write`: in a tracker mode spec-write mints a
 milestone only as an Epic and refuses a typed `M<N>`, and its import builds
 the spec from the system Description, which a bug leaves empty.
 
 **Never leave the shell inside a worktree.** The Jira writes run from the
-main checkout (above); a `cd` into a worktree that outlives its command
-makes the next Jira write come from another checkout, which the hook refuses.
+main checkout (above), a sibling's bug from its clone (§ Filing a bug); a
+`cd` into a worktree that outlives its command makes the next Jira write
+come from another checkout, which the hook refuses.
 Address a worktree with `git -C <wt>`, a path argument, or a
 `( cd <wt> && … )` subshell — with the path written out, never in a shell
 variable: the commit hook places a commit by reading the command, and a
@@ -155,8 +217,8 @@ it in the same round, and open that repository's PRs without an assignee.
    example spec in the profile, its prose not copied (the example may break
    the caps below), in the toolkit's bug FR shape:
    - frontmatter, in this order: `title: "<Summary>"` (double-quoted, inner
-     `"` escaped as `\"`), `milestone: M<N>` (or `null` where the profile
-     names no plan), `status: active`,
+     `"` escaped as `\"`), `milestone: <M>` from § Which milestone (or
+     `null` where the profile names no plan), `status: active`,
      `archived_at: null`, `tracker:` with `jira: <KEY>` on the next line
      indented two spaces, `created_at:` (now, ISO 8601), `kind: bug`,
      `changelog_category: Fixed`, `needs_technical_review: true`;
@@ -181,8 +243,12 @@ it in the same round, and open that repository's PRs without an assignee.
    - `## Notes`, at most 60 words: the ticket, where and on which build it was
      reproduced, and `milestone_attach_skipped_adapter_limit` — the milestone
      is local only, by design.
-3. **The plan**, only where the profile names one, in the example plan's
-   shape: frontmatter `milestone: M<N>`,
+3. **The plan**, only where the profile names one. The task's plan (§ Which
+   milestone) gets the bug's row in its **FR list** table and, under
+   **Tasks**, `- [ ] Fix <KEY> (AC-<KEY>.1 – .<n>) — <KEY>` with an indented
+   `verify:` line (the regression test passes, and what to check on the
+   stand) — every bug of the cycle in that one plan. A plan of the bug's own
+   takes the example plan's shape: frontmatter `milestone: M<N>`,
    `status: active`, `archived_at: null`, `kickoff_branch: <fix branch>` —
    named by the repository's CLAUDE.md branch template with type `fix`; the
    developer cuts it where spec PRs merge themselves, and it is the spec's own
@@ -203,14 +269,20 @@ it in the same round, and open that repository's PRs without an assignee.
    before anything else; at its ticket-binding question answer No — the gate
    then ends without reading or writing Jira, and the receipt the commit hook
    wants stays. Once per worktree.
-6. **Branch, commit and push**, one bug at a time, each on a fresh branch
-   from the trunk: `git -C <wt> switch -c <branch> origin/<trunk>`, named by
-   that repository's CLAUDE.md branch template — type `docs` where spec PRs
-   merge themselves, `fix` elsewhere. The drafts copied in at step 4 carry
+6. **Branch, commit and push** on a fresh branch from the trunk:
+   `git -C <wt> switch -c <branch> origin/<trunk>`, named by that
+   repository's CLAUDE.md branch template — type `docs` where spec PRs merge
+   themselves, `fix` elsewhere. Where spec PRs merge themselves, the bugs
+   that share a plan share one branch named after the task
+   (`docs/<task KEY>-<slug>`) and one commit
+   `docs(<KEY>, <KEY>, …): Add the bugs' specs` — separate PRs would conflict
+   on the plan; a bug
+   with a plan of its own, and every bug on a fix branch, goes one at a time. The drafts copied in at step 4 carry
    over as untracked files; one drafted before its key existed gets the real
    key now, and the spec probes run once more. Never rename a branch once its
    PR is open: GitHub closes a pull request whose head branch is renamed.
-   `git -C <wt> add` the bug's spec files, then `git -C <wt> commit` with the
+   `git -C <wt> add` the bugs' spec files and the plan they changed or
+   created, then `git -C <wt> commit` with the
    subject the profile names for that repository — a `docs` type, never
    spec-write's `chore(specs): write FR <KEY>`, which gate-check reads as a
    spec-write commit made without its gates. Where spec PRs merge themselves,
@@ -234,8 +306,15 @@ it in the same round, and open that repository's PRs without an assignee.
    unless the user names one. Where spec PRs merge themselves, wait for its
    `merge` check to finish, `gh pr checks <n> --watch` (right after the PR
    opens it may say there are no checks yet — run it again), then read
-   `gh pr view <n> --json state,autoMergeRequest`. `MERGED` is done. Open
-   with auto-merge on means the trunk's rules still want something (an open
+   `gh pr view <n> --json state,autoMergeRequest`. `MERGED` is done once
+   its branch is gone: a merge by the workflow's token leaves the head branch
+   despite the repository's delete-on-merge setting, so
+   `git -C <wt> push origin --delete <branch>`. Two spec PRs opened seconds
+   apart race: the second one's `merge` job fails with `Base branch was
+   modified` (on a retry, `did not compute mergeability within a minute`) and
+   the PR goes back to draft — `gh run rerun <run id> --failed` until it
+   merges, and open the next PR only after the previous one's `merge`
+   finished. Open with auto-merge on means the trunk's rules still want something (an open
    review thread, say), and it lands once they are met. Open without it goes
    into the report with the reason the check's log gives
    (`gh run view <run id> --log`; the run id is in the `merge` check's link,
@@ -261,14 +340,25 @@ last PR is open.
 
 ## Writing to an existing ticket
 
-The hook lets a write through only on a ticket this checkout owns: created in
-this session, bound by an FR file on the checkout's current branch, or
-confirmed by the ownership command. Before a comment, an edit, a link or an
-attachment on any other ticket:
+Under `enforce`, the hook lets a write through only on a ticket this checkout
+owns: created in this session, bound by an FR file on the checkout's current
+branch, or confirmed by the ownership command. Under `off` it checks nothing,
+and the agent follows the same steps anyway. On the Atlassian MCP v2 the hook
+(dev-process-toolkit 3.6.1) matches `createJiraIssue`, `editJiraIssue` and
+`transitionJiraIssue` only: a comment (`addOrEditJiraIssueComment`), a link
+and an attachment (both `executeWrite`) pass it unchecked even under
+`enforce`, so for those the steps below are the only check. Before a comment,
+an edit, a link or an attachment on any other ticket:
 
 1. `getJiraIssue` with `fields: [summary, issuetype, labels, description, creator, project, status]`
-   — `decide` refuses a ticket without `creator` or `labels` — and the
-   result verbatim into `<scratchpad>/<KEY>.json`.
+   and `view: "full"` — the compact view drops `issuetype`, `creator` and
+   `project`; `decide` needs `summary`, `issuetype` and `project` on every
+   ticket, and `labels`, `description` and `creator` too in a shared
+   project — and the answer's `data` object into `<scratchpad>/<KEY>.json`.
+   An issue type that keeps its text in custom fields (a Bug type, often) comes back
+   with no `description` key at all, and `decide` refuses: "required field
+   `description` is missing". The field is empty, not unread — add
+   `"description": null` to the saved object and run `decide` again.
 2. `bun run <toolkit>/adapters/_shared/src/ticket_ownership.ts decide <checkout> <scratchpad>/<KEY>.json`
    prints the verdict:
    - `owned` → `… ticket_ownership.ts confirm <checkout> <KEY> <scratchpad>/<KEY>.json`;
@@ -284,3 +374,13 @@ A link needs one owned side only, as long as it carries no `comment`: a
 plain `Relates` link from a bug created in this session goes through
 whatever the story's labels; a comment on a link needs every side owned.
 
+## Start of testing
+
+The move of `jira.md` → Start of testing is off in a shared project unless
+its profile records a path. With one, the move runs from the main checkout
+after the checks of § Why the writes go through the toolkit passed and the
+user kept the Override at Stop 1, and moves only a ticket the ownership
+command (§ Writing to an existing ticket) already reports `owned` — never
+one that would need the `Adopt` question, since the move asks nothing. A
+refusal by the toolkit's hook stops the move for that ticket, as `jira.md`
+says.
